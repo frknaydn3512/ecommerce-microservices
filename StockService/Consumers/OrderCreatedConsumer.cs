@@ -2,6 +2,7 @@ using Contracts;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using StockService.Data;
+using StockService.Services;
 
 namespace StockService.Consumers;
 
@@ -29,27 +30,10 @@ public class OrderCreatedConsumer : IConsumer<OrderCreated>
             return;
         }
 
-        var ids = msg.Items.Select(i => i.ProductId).ToList();
+        var ids = msg.Items.Select(i => i.ProductId).Distinct().ToList();
         var products = await _db.Products.Where(p => ids.Contains(p.Id)).ToListAsync();
 
-        string? failure = null;
-
-        if (products.Count != ids.Count)
-        {
-            failure = "Siparişteki bazı ürünler bulunamadı.";
-        }
-        else
-        {
-            foreach (var item in msg.Items)
-            {
-                var product = products.First(p => p.Id == item.ProductId);
-                if (product.Stock < item.Quantity)
-                {
-                    failure = $"'{product.Name}' için yeterli stok yok. Kalan: {product.Stock}";
-                    break;
-                }
-            }
-        }
+        var failure = StockPolicy.Check(products, msg.Items);
 
         if (failure is null)
         {
